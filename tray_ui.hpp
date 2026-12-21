@@ -126,8 +126,7 @@ private:
         ID_BTN_COPY_IP,
         ID_BTN_FIREWALL,
         ID_BTN_LANG,
-        ID_BTN_PIN,
-        ID_BTN_UNPIN,
+        ID_CHK_PIN,
         ID_BTN_CLEAR_LOG,
         ID_COMBO_REGION,
         ID_COMBO_DNS_MODE,
@@ -162,8 +161,7 @@ private:
     HWND btn_copy_ip_ = nullptr;
     HWND btn_firewall_ = nullptr;
     HWND btn_lang_ = nullptr;
-    HWND btn_pin_ = nullptr;
-    HWND btn_unpin_ = nullptr;
+    HWND chk_pin_ = nullptr;
     HWND btn_clear_log_ = nullptr;
     HWND combo_region_ = nullptr;
     HWND combo_dns_mode_ = nullptr;
@@ -186,6 +184,7 @@ private:
     NOTIFYICONDATAW nid_{};
     bool tray_added_ = false;
     bool autoscroll_ = true;
+    bool pin_checked_ = false;
 
     std::mutex log_mu_;
     std::deque<std::string> pending_logs_;
@@ -253,21 +252,26 @@ private:
         btn_copy_ip_   = mk_btn(ID_BTN_COPY_IP, L"Copy");
         btn_firewall_  = mk_btn(ID_BTN_FIREWALL, L"Firewall");
         btn_lang_      = mk_btn(ID_BTN_LANG, L"EN / 中文");
-        btn_pin_       = mk_btn(ID_BTN_PIN, L"Pin");
-        btn_unpin_     = mk_btn(ID_BTN_UNPIN, L"Unpin");
         btn_clear_log_ = mk_btn(ID_BTN_CLEAR_LOG, L"Clear");
+
+        chk_pin_ = CreateWindowExW(0, L"BUTTON", L"Pin Node",
+            WS_CHILD | WS_VISIBLE | BS_OWNERDRAW, 0, 0, S(120), S(26),
+            hwnd_, reinterpret_cast<HMENU>(static_cast<INT_PTR>(ID_CHK_PIN)), nullptr, nullptr);
+        SendMessageW(chk_pin_, WM_SETFONT, reinterpret_cast<WPARAM>(font_ui_), TRUE);
 
         combo_region_ = CreateWindowExW(0, L"COMBOBOX", L"",
             WS_CHILD | WS_VISIBLE | CBS_DROPDOWNLIST | WS_VSCROLL,
             0, 0, S(160), S(240), hwnd_,
             reinterpret_cast<HMENU>(static_cast<INT_PTR>(ID_COMBO_REGION)), nullptr, nullptr);
         SendMessageW(combo_region_, WM_SETFONT, reinterpret_cast<WPARAM>(font_ui_), TRUE);
+        SendMessageW(combo_region_, CB_SETITEMHEIGHT, 0, S(28));
 
         combo_dns_mode_ = CreateWindowExW(0, L"COMBOBOX", L"",
             WS_CHILD | WS_VISIBLE | CBS_DROPDOWNLIST | WS_VSCROLL,
             0, 0, S(220), S(180), hwnd_,
             reinterpret_cast<HMENU>(static_cast<INT_PTR>(ID_COMBO_DNS_MODE)), nullptr, nullptr);
         SendMessageW(combo_dns_mode_, WM_SETFONT, reinterpret_cast<WPARAM>(font_ui_), TRUE);
+        SendMessageW(combo_dns_mode_, CB_SETITEMHEIGHT, 0, S(28));
 
         chk_autoscroll_ = CreateWindowExW(0, L"BUTTON", L"Auto-scroll",
             WS_CHILD | WS_VISIBLE | BS_OWNERDRAW, 0, 0, S(140), S(26),
@@ -325,13 +329,12 @@ private:
     }
 
     void apply_language() {
-        SetWindowTextW(btn_discover_,  TRW(L"采集全球节点", L"Discover Nodes"));
-        SetWindowTextW(btn_bench_,     TRW(L"重新测速", L"Speed Test"));
+        SetWindowTextW(btn_discover_,  TRW(L"采集节点", L"Discover"));
+        SetWindowTextW(btn_bench_,     TRW(L"测速", L"Test"));
         SetWindowTextW(btn_copy_ip_,   TRW(L"复制代理地址", L"Copy Proxy"));
         SetWindowTextW(btn_firewall_,  TRW(L"最小化到托盘", L"Hide to Tray"));
         SetWindowTextW(btn_lang_,      I18n::is_en() ? L"中文" : L"EN");
-        SetWindowTextW(btn_pin_,       TRW(L"锁定节点", L"Pin Node"));
-        SetWindowTextW(btn_unpin_,     TRW(L"取消锁定", L"Unpin"));
+        SetWindowTextW(chk_pin_,       TRW(L"锁定", L"Lock"));
         SetWindowTextW(btn_clear_log_, TRW(L"清空日志", L"Clear Log"));
         SetWindowTextW(chk_autoscroll_, TRW(L"自动滚动", L"Auto-scroll"));
 
@@ -395,14 +398,17 @@ private:
         // Copy proxy button inside setup banner
         MoveWindow(btn_copy_ip_,  w - pad - S(148), S(78), S(132), S(36), TRUE);
 
-        // Action bar below speed chart card
+        // Action bar below speed chart card: Discover | Test | Mode | Region | [x] Lock
         int ay = S(286);
-        MoveWindow(btn_discover_,   pad,          ay, S(132), S(36), TRUE);
-        MoveWindow(btn_bench_,      pad + S(140), ay, S(100), S(36), TRUE);
-        MoveWindow(combo_region_,   pad + S(248), ay + S(2), S(162), S(240), TRUE);
-        MoveWindow(combo_dns_mode_, pad + S(418), ay + S(2), S(238), S(180), TRUE);
-        MoveWindow(btn_pin_,        pad + S(664), ay, S(94),  S(36), TRUE);
-        MoveWindow(btn_unpin_,      pad + S(766), ay, S(86),  S(36), TRUE);
+        int btn_h = S(36);
+        MoveWindow(btn_discover_,   pad,          ay, S(104), btn_h, TRUE);
+        MoveWindow(btn_bench_,      pad + S(112), ay, S(84),  btn_h, TRUE);
+        int item_h = static_cast<int>(SendMessageW(combo_dns_mode_, CB_GETITEMHEIGHT, static_cast<WPARAM>(-1), 0));
+        int combo_h = (item_h > 0) ? (item_h + 6) : S(26);
+        int cy_cb = ay + std::max(0, (btn_h - combo_h) / 2);
+        MoveWindow(combo_dns_mode_, pad + S(208), cy_cb, S(238), S(180), TRUE);
+        MoveWindow(combo_region_,   pad + S(454), cy_cb, S(162), S(240), TRUE);
+        MoveWindow(chk_pin_,        pad + S(628), ay + (btn_h - S(26)) / 2, S(96), S(26), TRUE);
 
         // Node leaderboard ListView + Log Edit split
         int top_lists = ay + S(48);
@@ -452,6 +458,13 @@ private:
                 set_sub(4, TRW(L"✕ 不可达", L"✕ Unreachable"));
             }
             set_sub(5, utf8_to_wide(n.source));
+        }
+
+        bool any_pinned = false;
+        for (const auto& n : nodes) if (n.pinned) { any_pinned = true; break; }
+        if (pin_checked_ != any_pinned) {
+            pin_checked_ = any_pinned;
+            if (chk_pin_) InvalidateRect(chk_pin_, nullptr, TRUE);
         }
 
         SendMessageW(list_nodes_, WM_SETREDRAW, TRUE, 0);
@@ -512,10 +525,10 @@ private:
         HDC hdc = dis->hDC;
         RECT rc = dis->rcItem;
 
-        // Custom high-contrast checkbox for Auto-scroll
-        if (dis->CtlID == ID_CHK_AUTOSCROLL) {
+        // Custom high-contrast checkbox for Auto-scroll & Pin Node
+        if (dis->CtlID == ID_CHK_AUTOSCROLL || dis->CtlID == ID_CHK_PIN) {
             FillRect(hdc, &rc, br_bg_);
-            bool checked = autoscroll_;
+            bool checked = (dis->CtlID == ID_CHK_AUTOSCROLL) ? autoscroll_ : pin_checked_;
             int box = S(18);
             int bx = rc.left + S(2);
             int by = rc.top + ((rc.bottom - rc.top) - box) / 2;
@@ -661,7 +674,8 @@ private:
         TextOutW(mem, pad + S(18), S(212), tot_s.c_str(), static_cast<int>(tot_s.size()));
 
         std::wstring node_s = std::wstring(TRW(L"当前节点：", L"Active CDN: ")) + utf8_to_wide(stats_.get_active_node());
-        TextOutW(mem, pad + S(18), S(240), node_s.c_str(), static_cast<int>(node_s.size()));
+        RECT node_rc{pad + S(18), S(240), pad + S(320), S(264)};
+        DrawTextW(mem, node_s.c_str(), -1, &node_rc, DT_LEFT | DT_SINGLELINE | DT_END_ELLIPSIS);
 
         // Right side 60s speed chart
         int cx = pad + S(330);
@@ -840,18 +854,28 @@ private:
                 apply_language();
                 refresh_nodes_list();
                 break;
-            case ID_BTN_PIN: {
-                std::string ip = selected_node_ip();
-                if (!ip.empty()) {
-                    pool_.set_pinned(ip);
-                    log_info(std::string(TRS("[UI] 已锁定节点: ", "[UI] Pinned node: ")) + ip);
+            case ID_CHK_PIN: {
+                if (pin_checked_) {
+                    pool_.set_pinned("");
+                    pin_checked_ = false;
+                    InvalidateRect(chk_pin_, nullptr, TRUE);
+                    log_info(TRS("[UI] 已取消节点锁定（恢复自动择优）", "[UI] Unpinned node (auto-select restored)"));
+                } else {
+                    std::string ip = selected_node_ip();
+                    if (ip.empty()) {
+                        auto snap = pool_.snapshot();
+                        if (!snap.empty()) ip = snap[0].ip;
+                    }
+                    if (!ip.empty()) {
+                        pool_.set_pinned(ip);
+                        pin_checked_ = true;
+                        InvalidateRect(chk_pin_, nullptr, TRUE);
+                        log_info(std::string(TRS("[UI] 已锁定节点: ", "[UI] Pinned node: ")) + ip);
+                    }
                 }
+                refresh_nodes_list();
                 break;
             }
-            case ID_BTN_UNPIN:
-                pool_.set_pinned("");
-                log_info(TRS("[UI] 已取消节点锁定（恢复自动择优）", "[UI] Unpinned node (auto-select restored)"));
-                break;
             case ID_COMBO_REGION:
                 if (HIWORD(wp) == CBN_SELCHANGE) {
                     static const char* codes[] = {"AUTO", "HK", "JP", "KR", "TW", "SG", "US"};
