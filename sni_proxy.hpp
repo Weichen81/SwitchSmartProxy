@@ -308,6 +308,9 @@ private:
             stats_.direct_conns.fetch_add(1, std::memory_order_relaxed);
         }
 
+        DWORD zero = 0;
+        setsockopt(cs, SOL_SOCKET, SO_RCVTIMEO, reinterpret_cast<const char*>(&zero), sizeof(zero));
+
         if (send_all_sock(up, reinterpret_cast<const char*>(first), static_cast<size_t>(n))) {
             relay_bidirectional(cs, up, running_, stats_, &pool_, chosen_ip);
         }
